@@ -30,8 +30,8 @@
                         ✓
                     </div>
                     <div>
-                        <div class="font-bold text-slate-900 leading-tight text-sm">Todo KangmasAzy</div>
-                        <div class="text-[11px] text-slate-400">GCal + WA + Habits</div>
+                        <div class="font-bold text-slate-900 leading-tight text-sm">Personal Hub KangmasAzy</div>
+                        <div class="text-[11px] text-slate-400">Todo · Habits · Finance</div>
                     </div>
                 </a>
                 <button @click="sidebarOpen = false" class="lg:hidden text-slate-400 hover:text-slate-600 p-1">✕</button>

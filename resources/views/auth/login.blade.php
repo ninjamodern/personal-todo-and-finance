@@ -15,8 +15,8 @@
                 ✓
             </div>
             <div>
-                <h1 class="text-xl font-bold text-slate-900">Todo KangmasAzy</h1>
-                <p class="text-xs text-slate-500">Todo List, Google Calendar &amp; Habit Tracker</p>
+                <h1 class="text-xl font-bold text-slate-900">Personal Hub KangmasAzy</h1>
+                <p class="text-xs text-slate-500">Todo · Habits · Finance</p>
             </div>
         </div>
 
