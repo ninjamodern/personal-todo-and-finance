@@ -10,8 +10,8 @@ use Illuminate\Support\Str;
 
 class GeminiReceiptService
 {
-    public const DEFAULT_MODEL = 'gemini-3.8-flash';
-    public const DEFAULT_FALLBACK_MODELS = 'gemini-3.5-flash, gemini-3.5-flash-lite';
+    public const DEFAULT_MODEL = 'gemini-3.5-flash';
+    public const DEFAULT_FALLBACK_MODELS = 'gemini-3.5-flash-lite';
     public const DEFAULT_GROQ_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
 
     public function apiKey(): ?string

@@ -155,7 +155,7 @@
                                     name="gemini_model"
                                     value="{{ old('gemini_model', $settings['gemini_model']) }}"
                                     required
-                                    placeholder="gemini-3.8-flash"
+                                    placeholder="gemini-3.5-flash"
                                     class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
                                 >
                             </div>
@@ -165,7 +165,7 @@
                                     type="text"
                                     name="gemini_fallback_models"
                                     value="{{ old('gemini_fallback_models', $settings['gemini_fallback_models']) }}"
-                                    placeholder="gemini-3.5-flash, gemini-3.5-flash-lite"
+                                    placeholder="gemini-3.5-flash-lite"
                                     class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
                                 >
                             </div>
