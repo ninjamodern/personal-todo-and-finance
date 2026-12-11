@@ -368,43 +368,89 @@ class FinanceModuleTest extends TestCase
         $this->assertSame($wallet->id, $scanned['wallet_id']);
     }
 
-    public function test_gemini_falls_back_to_secondary_model_and_backup_api_key_on_503(): void
+    public function test_three_tier_failover_gemini_free_then_groq_then_gemini_pro(): void
     {
         Storage::fake('public');
 
-        AppSetting::setValue('gemini_api_key', 'primary-key');
+        AppSetting::setValue('gemini_api_key', 'free-key');
         AppSetting::setValue('gemini_model', 'gemini-3.8-flash');
         AppSetting::setValue('gemini_fallback_models', 'gemini-3.5-flash');
-        AppSetting::setValue('gemini_backup_api_key', 'backup-pro-key');
+        AppSetting::setValue('groq_api_key', 'gsk-groq-key');
+        AppSetting::setValue('groq_model', 'meta-llama/llama-4-scout-17b-16e-instruct');
+        AppSetting::setValue('gemini_backup_api_key', 'pro-key');
         AppSetting::setValue('gemini_backup_model', 'gemini-3.8-pro');
 
         $receiptPath = 'receipts/2026/12/failover.jpg';
         Storage::disk('public')->put($receiptPath, 'fake-jpg-bytes');
 
-        $successJson = json_encode([
-            'merchant' => 'Toko Failover',
-            'transaction_date' => '2026-12-12 00:40',
+        $groqJson = json_encode([
+            'merchant' => 'Toko Via Groq',
+            'transaction_date' => '2026-12-12 00:45',
+            'total_amount' => 30000,
+            'suggested_category' => 'Belanja Harian',
+            'notes' => '',
+            'items' => [['name' => 'Teh', 'qty' => 1, 'unit_price' => 30000, 'subtotal' => 30000]],
+        ]);
+
+        $proJson = json_encode([
+            'merchant' => 'Toko Via Gemini Pro',
+            'transaction_date' => '2026-12-12 00:46',
             'total_amount' => 42000,
             'suggested_category' => 'Belanja Harian',
             'notes' => '',
-            'items' => [
-                ['name' => 'Kopi', 'qty' => 1, 'unit_price' => 42000, 'subtotal' => 42000],
-            ],
+            'items' => [['name' => 'Kopi', 'qty' => 1, 'unit_price' => 42000, 'subtotal' => 42000]],
         ]);
 
-        Http::fake(function ($request) use ($successJson) {
-            // Primary key always returns 503 high demand
-            if ($request->header('x-goog-api-key')[0] === 'primary-key') {
+        // Case 1: Gemini Free 503 -> Groq succeeds (Tier 2)
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'High demand']], 503),
+            'https://api.groq.com/openai/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => $groqJson]]],
+            ], 200),
+        ]);
+
+        $service = new \App\Services\GeminiReceiptService;
+        $resGroq = $service->scanReceipt($receiptPath);
+        $this->assertTrue($resGroq['ok']);
+        $this->assertSame('Toko Via Groq', $resGroq['data']['merchant']);
+        $this->assertSame('Groq', $resGroq['source_used']);
+    }
+
+    public function test_three_tier_failover_falls_through_to_gemini_pro_when_groq_also_fails(): void
+    {
+        Storage::fake('public');
+
+        AppSetting::setValue('gemini_api_key', 'free-key');
+        AppSetting::setValue('gemini_model', 'gemini-3.8-flash');
+        AppSetting::setValue('gemini_fallback_models', 'gemini-3.5-flash');
+        AppSetting::setValue('groq_api_key', 'gsk-groq-key');
+        AppSetting::setValue('groq_model', 'meta-llama/llama-4-scout-17b-16e-instruct');
+        AppSetting::setValue('gemini_backup_api_key', 'pro-key');
+        AppSetting::setValue('gemini_backup_model', 'gemini-3.8-pro');
+
+        $receiptPath = 'receipts/2026/12/failover-pro.jpg';
+        Storage::disk('public')->put($receiptPath, 'fake-jpg-bytes');
+
+        $proJson = json_encode([
+            'merchant' => 'Toko Via Gemini Pro',
+            'transaction_date' => '2026-12-12 00:46',
+            'total_amount' => 42000,
+            'suggested_category' => 'Belanja Harian',
+            'notes' => '',
+            'items' => [['name' => 'Kopi', 'qty' => 1, 'unit_price' => 42000, 'subtotal' => 42000]],
+        ]);
+
+        Http::fake(function ($request) use ($proJson) {
+            if (str_contains($request->url(), 'api.groq.com')) {
+                return Http::response(['error' => ['message' => 'Groq busy']], 503);
+            }
+            if (($request->header('x-goog-api-key')[0] ?? '') === 'free-key') {
                 return Http::response(['error' => ['message' => 'High demand']], 503);
             }
-
-            // Backup key with backup model succeeds!
-            if ($request->header('x-goog-api-key')[0] === 'backup-pro-key'
+            if (($request->header('x-goog-api-key')[0] ?? '') === 'pro-key'
                 && str_contains($request->url(), 'gemini-3.8-pro')) {
                 return Http::response([
-                    'candidates' => [
-                        ['content' => ['parts' => [['text' => $successJson]]]],
-                    ],
+                    'candidates' => [['content' => ['parts' => [['text' => $proJson]]]]],
                 ], 200);
             }
 
@@ -412,11 +458,10 @@ class FinanceModuleTest extends TestCase
         });
 
         $service = new \App\Services\GeminiReceiptService;
-        $result = $service->scanReceipt($receiptPath);
-
-        $this->assertTrue($result['ok']);
-        $this->assertSame('Toko Failover', $result['data']['merchant']);
-        $this->assertSame('gemini-3.8-pro', $result['model_used']);
-        $this->assertSame('API Cadangan', $result['source_used']);
+        $resPro = $service->scanReceipt($receiptPath);
+        $this->assertTrue($resPro['ok']);
+        $this->assertSame('Toko Via Gemini Pro', $resPro['data']['merchant']);
+        $this->assertSame('gemini-3.8-pro', $resPro['model_used']);
+        $this->assertSame('Gemini Pro', $resPro['source_used']);
     }
 }

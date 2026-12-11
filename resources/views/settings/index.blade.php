@@ -134,57 +134,87 @@
 
                 <form method="POST" action="{{ route('settings.finance') }}" class="space-y-3.5">
                     @csrf
-                    <div>
-                        <label class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key Utama (Google AI Studio)</label>
-                        <input
-                            type="password"
-                            name="gemini_api_key"
-                            value="{{ old('gemini_api_key', $settings['gemini_api_key']) }}"
-                            placeholder="AIza..."
-                            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-500 outline-none"
-                        >
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-medium text-slate-600 mb-1">Model Utama</label>
-                            <input
-                                type="text"
-                                name="gemini_model"
-                                value="{{ old('gemini_model', $settings['gemini_model']) }}"
-                                required
-                                placeholder="gemini-3.8-flash"
-                                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-500 outline-none"
-                            >
-                        </div>
-                        <div>
-                            <label class="block text-xs font-medium text-slate-600 mb-1">Model Cadangan / Fallback (pisah koma)</label>
-                            <input
-                                type="text"
-                                name="gemini_fallback_models"
-                                value="{{ old('gemini_fallback_models', $settings['gemini_fallback_models']) }}"
-                                placeholder="gemini-3.5-flash, gemini-3.5-flash-lite"
-                                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-500 outline-none"
-                            >
-                        </div>
-                    </div>
-
+                    {{-- Urutan 1: Gemini Free Tier --}}
                     <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-                        <div class="text-xs font-semibold text-slate-700">Akun Gemini Cadangan (Opsional — Failover Otomatis)</div>
-                        <p class="text-[11px] text-slate-500 -mt-1">Jika semua model di API Key utama sedang sibuk (503) atau limit (429), sistem otomatis pindah ke API Key akun ke-2 ini.</p>
+                        <div class="text-xs font-bold text-slate-800">1. Gemini Free Tier (Urutan Pertama)</div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key Free Tier</label>
+                            <input
+                                type="password"
+                                name="gemini_api_key"
+                                value="{{ old('gemini_api_key', $settings['gemini_api_key']) }}"
+                                placeholder="AIza..."
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-brand-500 outline-none"
+                            >
+                        </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key Cadangan (Akun ke-2)</label>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Model Utama</label>
                                 <input
-                                    type="password"
-                                    name="gemini_backup_api_key"
-                                    value="{{ old('gemini_backup_api_key', $settings['gemini_backup_api_key']) }}"
-                                    placeholder="AIza... (opsional)"
+                                    type="text"
+                                    name="gemini_model"
+                                    value="{{ old('gemini_model', $settings['gemini_model']) }}"
+                                    required
+                                    placeholder="gemini-3.8-flash"
                                     class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
                                 >
                             </div>
                             <div>
-                                <label class="block text-xs font-medium text-slate-600 mb-1">Model Khusus Akun Cadangan (Opsional)</label>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Model Cadangan (pisah koma)</label>
+                                <input
+                                    type="text"
+                                    name="gemini_fallback_models"
+                                    value="{{ old('gemini_fallback_models', $settings['gemini_fallback_models']) }}"
+                                    placeholder="gemini-3.5-flash, gemini-3.5-flash-lite"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                >
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Urutan 2: Groq Vision --}}
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+                        <div class="text-xs font-bold text-slate-800">2. Groq Vision (Otomatis jika Gemini Free sibuk / timeout)</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Groq API Key</label>
+                                <input
+                                    type="password"
+                                    name="groq_api_key"
+                                    value="{{ old('groq_api_key', $settings['groq_api_key']) }}"
+                                    placeholder="gsk_..."
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                >
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Model Vision Groq</label>
+                                <input
+                                    type="text"
+                                    name="groq_model"
+                                    value="{{ old('groq_model', $settings['groq_model']) }}"
+                                    placeholder="meta-llama/llama-4-scout-17b-16e-instruct"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                >
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Urutan 3: Gemini Pro --}}
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+                        <div class="text-xs font-bold text-slate-800">3. Gemini Pro (Otomatis jika Groq juga gagal)</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Gemini Pro API Key</label>
+                                <input
+                                    type="password"
+                                    name="gemini_backup_api_key"
+                                    value="{{ old('gemini_backup_api_key', $settings['gemini_backup_api_key']) }}"
+                                    placeholder="AIza..."
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                >
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Model Gemini Pro (Opsional)</label>
                                 <input
                                     type="text"
                                     name="gemini_backup_model"

@@ -12,10 +12,21 @@ class GeminiReceiptService
 {
     public const DEFAULT_MODEL = 'gemini-3.8-flash';
     public const DEFAULT_FALLBACK_MODELS = 'gemini-3.5-flash, gemini-3.5-flash-lite';
+    public const DEFAULT_GROQ_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
 
     public function apiKey(): ?string
     {
         return AppSetting::getValue('gemini_api_key') ?: config('services.gemini.api_key');
+    }
+
+    public function groqApiKey(): ?string
+    {
+        return AppSetting::getValue('groq_api_key');
+    }
+
+    public function groqModel(): string
+    {
+        return (string) (AppSetting::getValue('groq_model') ?: self::DEFAULT_GROQ_MODEL);
     }
 
     public function backupApiKey(): ?string
@@ -55,7 +66,7 @@ class GeminiReceiptService
 
     public function isConfigured(): bool
     {
-        return ! empty($this->apiKey()) || ! empty($this->backupApiKey());
+        return ! empty($this->apiKey()) || ! empty($this->groqApiKey()) || ! empty($this->backupApiKey());
     }
 
     /**
@@ -178,21 +189,51 @@ PROMPT;
         ];
 
         $candidates = $this->buildAttemptPlan();
-        $lastError = 'Gagal menghubungi Gemini AI.';
+        $lastError = 'Gagal menghubungi layanan AI.';
 
         foreach ($candidates as $candidate) {
-            $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$candidate['model']}:generateContent";
-
             try {
-                $response = Http::withHeaders(['x-goog-api-key' => $candidate['api_key']])
-                    ->acceptJson()
-                    ->asJson()
-                    ->connectTimeout(12)
-                    ->timeout(45)
-                    ->post($endpoint, $payload);
+                if ($candidate['provider'] === 'groq') {
+                    $response = Http::withToken($candidate['api_key'])
+                        ->acceptJson()
+                        ->asJson()
+                        ->connectTimeout(12)
+                        ->timeout(45)
+                        ->post('https://api.groq.com/openai/v1/chat/completions', [
+                            'model' => $candidate['model'],
+                            'temperature' => 0.1,
+                            'response_format' => ['type' => 'json_object'],
+                            'messages' => [
+                                [
+                                    'role' => 'user',
+                                    'content' => [
+                                        ['type' => 'text', 'text' => $prompt],
+                                        [
+                                            'type' => 'image_url',
+                                            'image_url' => [
+                                                'url' => "data:{$mimeType};base64,{$base64}",
+                                            ],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ]);
+                } else {
+                    $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$candidate['model']}:generateContent";
+                    $response = Http::withHeaders(['x-goog-api-key' => $candidate['api_key']])
+                        ->acceptJson()
+                        ->asJson()
+                        ->connectTimeout(12)
+                        ->timeout(45)
+                        ->post($endpoint, $payload);
+                }
 
                 if ($response->successful()) {
-                    $parsed = $this->parseGeminiResponse($response->json(), $todayStr);
+                    $rawText = $candidate['provider'] === 'groq'
+                        ? (string) data_get($response->json(), 'choices.0.message.content', '')
+                        : (string) data_get($response->json(), 'candidates.0.content.parts.0.text', '');
+
+                    $parsed = $this->parseReceiptJsonText($rawText, $todayStr);
                     if ($parsed['ok']) {
                         $parsed['model_used'] = $candidate['model'];
                         $parsed['source_used'] = $candidate['source'];
@@ -210,31 +251,27 @@ PROMPT;
 
                 if (in_array($status, [404, 429, 500, 502, 503, 504], true)) {
                     $lastError = $status === 503
-                        ? 'Semua model Gemini AI sedang sibuk (high demand). Silakan klik "Baca Ulang dengan Gemini AI" beberapa saat lagi.'
+                        ? 'Semua jalur AI (Gemini Free, Groq, Gemini Pro) sedang sibuk (high demand). Silakan klik "Baca Ulang dengan Gemini AI" beberapa saat lagi.'
                         : ($status === 429
-                            ? 'Batas permintaan Gemini AI sedang penuh (429). Coba klik "Baca Ulang dengan Gemini AI" beberapa detik lagi.'
-                            : "Model {$candidate['model']} gagal (HTTP {$status}).");
+                            ? 'Batas permintaan AI sedang penuh (429). Coba klik "Baca Ulang dengan Gemini AI" beberapa detik lagi.'
+                            : "{$candidate['source']} ({$candidate['model']}) gagal (HTTP {$status}).");
 
                     continue;
                 }
 
-                // Auth/permission error on primary key -> still allow trying backup key if present
                 if (in_array($status, [401, 403], true)) {
                     $lastError = "API Key ({$candidate['source']}) ditolak (HTTP {$status}): ".mb_substr($apiMsg, 0, 180);
 
                     continue;
                 }
 
-                return [
-                    'ok' => false,
-                    'error' => "Gemini API error ({$status}): ".mb_substr($apiMsg ?: $response->body(), 0, 220),
-                ];
+                $lastError = "{$candidate['source']} error ({$status}): ".mb_substr($apiMsg ?: $response->body(), 0, 220);
             } catch (\Throwable $e) {
                 $msg = $e->getMessage();
                 $isTimeout = str_contains(strtolower($msg), 'timed out') || str_contains(strtolower($msg), 'curl error 28');
                 $lastError = $isTimeout
-                    ? 'Koneksi ke Gemini AI timeout (server lambat merespons). Foto struk sudah aman tersimpan — klik "Baca Ulang dengan Gemini AI" tanpa perlu foto ulang.'
-                    : 'Koneksi ke Gemini AI terputus. Klik "Baca Ulang dengan Gemini AI" tanpa perlu foto ulang.';
+                    ? 'Koneksi ke layanan AI timeout. Foto struk sudah aman tersimpan — klik "Baca Ulang dengan Gemini AI" tanpa perlu foto ulang.'
+                    : 'Koneksi ke layanan AI terputus. Klik "Baca Ulang dengan Gemini AI" tanpa perlu foto ulang.';
 
                 continue;
             }
@@ -244,11 +281,12 @@ PROMPT;
     }
 
     /**
-     * Build ordered list of (api_key, model, source) attempts:
-     * 1. Primary API key across primary model + fallback models
-     * 2. Backup API key (if configured) across backup model (if set) + primary + fallback models
+     * Build ordered 3-tier failover plan:
+     * 1. Gemini Free Tier (primary model + fallback models)
+     * 2. Groq Vision API (if configured)
+     * 3. Gemini Pro / 2nd Account (backup model + primary/fallback models)
      *
-     * @return array<int, array{api_key: string, model: string, source: string}>
+     * @return array<int, array{provider: 'gemini'|'groq', api_key: string, model: string, source: string}>
      */
     private function buildAttemptPlan(): array
     {
@@ -259,17 +297,31 @@ PROMPT;
 
         $plan = [];
 
+        // Tier 1: Gemini Free Tier
         $primaryKey = $this->apiKey();
         if (! empty($primaryKey)) {
             foreach ($primaryModels as $m) {
                 $plan[] = [
+                    'provider' => 'gemini',
                     'api_key' => $primaryKey,
                     'model' => $m,
-                    'source' => 'API Utama',
+                    'source' => 'Gemini Free',
                 ];
             }
         }
 
+        // Tier 2: Groq Vision
+        $groqKey = $this->groqApiKey();
+        if (! empty($groqKey)) {
+            $plan[] = [
+                'provider' => 'groq',
+                'api_key' => $groqKey,
+                'model' => $this->groqModel(),
+                'source' => 'Groq',
+            ];
+        }
+
+        // Tier 3: Gemini Pro / 2nd Account
         $backupKey = $this->backupApiKey();
         if (! empty($backupKey)) {
             $backupModels = $primaryModels;
@@ -280,9 +332,10 @@ PROMPT;
 
             foreach ($backupModels as $m) {
                 $plan[] = [
+                    'provider' => 'gemini',
                     'api_key' => $backupKey,
                     'model' => $m,
-                    'source' => 'API Cadangan',
+                    'source' => 'Gemini Pro',
                 ];
             }
         }
@@ -290,9 +343,8 @@ PROMPT;
         return $plan;
     }
 
-    private function parseGeminiResponse(?array $json, string $todayStr): array
+    private function parseReceiptJsonText(string $text, string $todayStr): array
     {
-        $text = (string) data_get($json, 'candidates.0.content.parts.0.text', '');
         $cleaned = trim($text);
         if (str_starts_with($cleaned, '```')) {
             $cleaned = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $cleaned) ?? $cleaned;

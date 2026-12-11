@@ -37,6 +37,8 @@ class SettingsController extends Controller
             'gemini_api_key' => $gemini->apiKey(),
             'gemini_model' => $gemini->model(),
             'gemini_fallback_models' => $gemini->fallbackModelsString(),
+            'groq_api_key' => $gemini->groqApiKey(),
+            'groq_model' => $gemini->groqModel(),
             'gemini_backup_api_key' => $gemini->backupApiKey(),
             'gemini_backup_model' => $gemini->backupModel(),
             'finance_monthly_budget' => (int) AppSetting::getValue('finance_monthly_budget', 0),
@@ -120,6 +122,8 @@ class SettingsController extends Controller
             'gemini_api_key' => ['nullable', 'string', 'max:255'],
             'gemini_model' => ['required', 'string', 'max:100'],
             'gemini_fallback_models' => ['nullable', 'string', 'max:255'],
+            'groq_api_key' => ['nullable', 'string', 'max:255'],
+            'groq_model' => ['nullable', 'string', 'max:120'],
             'gemini_backup_api_key' => ['nullable', 'string', 'max:255'],
             'gemini_backup_model' => ['nullable', 'string', 'max:100'],
             'finance_monthly_budget' => ['required', 'integer', 'min:0'],
@@ -129,6 +133,8 @@ class SettingsController extends Controller
         AppSetting::setValue('gemini_api_key', $data['gemini_api_key'] ?? null);
         AppSetting::setValue('gemini_model', trim($data['gemini_model']));
         AppSetting::setValue('gemini_fallback_models', trim((string) ($data['gemini_fallback_models'] ?? '')));
+        AppSetting::setValue('groq_api_key', $data['groq_api_key'] ?? null);
+        AppSetting::setValue('groq_model', trim((string) ($data['groq_model'] ?? '')) ?: GeminiReceiptService::DEFAULT_GROQ_MODEL);
         AppSetting::setValue('gemini_backup_api_key', $data['gemini_backup_api_key'] ?? null);
         AppSetting::setValue('gemini_backup_model', trim((string) ($data['gemini_backup_model'] ?? '')) ?: null);
         AppSetting::setValue('finance_monthly_budget', (string) $data['finance_monthly_budget']);
