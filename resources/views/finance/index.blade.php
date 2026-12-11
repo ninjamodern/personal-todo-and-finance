@@ -221,9 +221,9 @@
                                     <div class="text-sm font-bold {{ $trx->type === 'income' ? 'text-emerald-600' : ($trx->type === 'transfer' ? 'text-sky-600' : 'text-rose-600') }}">
                                         {{ $trx->type === 'income' ? '+' : ($trx->type === 'expense' ? '-' : '⇄ ') }}{{ \App\Support\Money::format($trx->total_amount) }}
                                     </div>
-                                    <div class="mt-0.5 flex items-center justify-end gap-2 text-[11px]">
-                                        <a href="{{ route('finance.show', $trx) }}" class="text-slate-400 hover:text-brand-600">Detail</a>
-                                        <a href="{{ route('finance.edit', $trx) }}" class="text-slate-400 hover:text-slate-700">Edit</a>
+                                    <div class="mt-1.5 flex items-center justify-end gap-1.5 text-[11px]">
+                                        <a href="{{ route('finance.show', $trx) }}" class="px-2 py-0.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium">Detail</a>
+                                        <a href="{{ route('finance.edit', $trx) }}" class="px-2 py-0.5 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 font-semibold">✏️ Edit</a>
                                     </div>
                                 </div>
                             </div>

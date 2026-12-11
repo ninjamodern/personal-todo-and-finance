@@ -52,7 +52,7 @@
                 <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
                     <a href="{{ route('finance.index') }}" class="text-xs font-medium text-slate-500 hover:text-slate-800">← Kembali</a>
                     <div class="flex items-center gap-2">
-                        <a href="{{ route('finance.edit', $transaction) }}" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Edit</a>
+                        <a href="{{ route('finance.edit', $transaction) }}" class="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold">✏️ Edit Transaksi</a>
                         <form method="POST" action="{{ route('finance.destroy', $transaction) }}" onsubmit="return confirm('Hapus transaksi ini?')">
                             @csrf
                             @method('DELETE')

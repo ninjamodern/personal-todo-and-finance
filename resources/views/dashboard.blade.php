@@ -156,8 +156,13 @@
                                             @if ($trx->category) · {{ $trx->category->name }} @endif
                                         </div>
                                     </div>
-                                    <div class="font-bold shrink-0 {{ $trx->type === 'income' ? 'text-emerald-600' : ($trx->type === 'transfer' ? 'text-sky-600' : 'text-rose-600') }}">
-                                        {{ $trx->type === 'income' ? '+' : ($trx->type === 'expense' ? '-' : '⇄ ') }}{{ \App\Support\Money::format($trx->total_amount) }}
+                                    <div class="text-right shrink-0 flex items-center gap-2">
+                                        <span class="font-bold {{ $trx->type === 'income' ? 'text-emerald-600' : ($trx->type === 'transfer' ? 'text-sky-600' : 'text-rose-600') }}">
+                                            {{ $trx->type === 'income' ? '+' : ($trx->type === 'expense' ? '-' : '⇄ ') }}{{ \App\Support\Money::format($trx->total_amount) }}
+                                        </span>
+                                        <a href="{{ route('finance.edit', $trx) }}" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 text-[11px] font-semibold transition">
+                                            ✏️ Edit
+                                        </a>
                                     </div>
                                 </div>
                             @endforeach
