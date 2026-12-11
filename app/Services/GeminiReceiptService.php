@@ -128,93 +128,141 @@ Aturan penting:
 PROMPT;
 
         $model = $this->model();
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
+        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
-        try {
-            $response = Http::acceptJson()
-                ->asJson()
-                ->timeout(45)
-                ->post($endpoint, [
-                    'contents' => [
+        $payload = [
+            'contents' => [
+                [
+                    'parts' => [
+                        ['text' => $prompt],
                         [
-                            'parts' => [
-                                ['text' => $prompt],
-                                [
-                                    'inline_data' => [
-                                        'mime_type' => $mimeType,
-                                        'data' => $base64,
-                                    ],
-                                ],
+                            'inline_data' => [
+                                'mime_type' => $mimeType,
+                                'data' => $base64,
                             ],
                         ],
                     ],
-                    'generationConfig' => [
-                        'temperature' => 0.1,
-                        'responseMimeType' => 'application/json',
-                    ],
-                ]);
-
-            if (! $response->successful()) {
-                $msg = $response->json('error.message') ?? $response->body();
-
-                return ['ok' => false, 'error' => "Gemini API error ({$response->status()}): ".mb_substr((string) $msg, 0, 300)];
-            }
-
-            $text = (string) ($response->json('candidates.0.content.parts.0.text') ?? '');
-            $cleaned = trim($text);
-            if (str_starts_with($cleaned, '```')) {
-                $cleaned = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $cleaned) ?? $cleaned;
-                $cleaned = trim($cleaned);
-            }
-
-            $parsed = json_decode($cleaned, true);
-            if (! is_array($parsed)) {
-                return ['ok' => false, 'error' => 'Gagal membaca format JSON dari Gemini AI.'];
-            }
-
-            $items = [];
-            foreach (($parsed['items'] ?? []) as $row) {
-                if (! is_array($row)) {
-                    continue;
-                }
-                $name = trim((string) ($row['name'] ?? ''));
-                if ($name === '') {
-                    continue;
-                }
-                $qty = max(0.01, (float) ($row['qty'] ?? 1));
-                $unitPrice = max(0, (int) round((float) ($row['unit_price'] ?? 0)));
-                $subtotal = max(0, (int) round((float) ($row['subtotal'] ?? ($qty * $unitPrice))));
-                if ($unitPrice === 0 && $subtotal > 0 && $qty > 0) {
-                    $unitPrice = (int) round($subtotal / $qty);
-                }
-                $items[] = [
-                    'name' => $name,
-                    'qty' => $qty,
-                    'unit_price' => $unitPrice,
-                    'subtotal' => $subtotal,
-                ];
-            }
-
-            $totalAmount = max(0, (int) round((float) ($parsed['total_amount'] ?? 0)));
-            if ($totalAmount === 0 && ! empty($items)) {
-                $totalAmount = array_sum(array_column($items, 'subtotal'));
-            }
-
-            return [
-                'ok' => true,
-                'raw' => $cleaned,
-                'data' => [
-                    'merchant' => trim((string) ($parsed['merchant'] ?? '')) ?: 'Transaksi Struk',
-                    'transaction_date' => trim((string) ($parsed['transaction_date'] ?? '')) ?: $todayStr,
-                    'total_amount' => $totalAmount,
-                    'suggested_category' => trim((string) ($parsed['suggested_category'] ?? '')),
-                    'notes' => trim((string) ($parsed['notes'] ?? '')),
-                    'items' => $items,
                 ],
-            ];
-        } catch (\Throwable $e) {
-            return ['ok' => false, 'error' => 'Koneksi ke Gemini AI gagal: '.$e->getMessage()];
+            ],
+            'generationConfig' => [
+                'temperature' => 0.1,
+                'responseMimeType' => 'application/json',
+            ],
+        ];
+
+        $maxAttempts = 2;
+        $lastError = 'Gagal menghubungi Gemini AI.';
+
+        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+            try {
+                $response = Http::withHeaders(['x-goog-api-key' => $apiKey])
+                    ->acceptJson()
+                    ->asJson()
+                    ->connectTimeout(15)
+                    ->timeout(60)
+                    ->post($endpoint, $payload);
+
+                if ($response->successful()) {
+                    return $this->parseGeminiResponse($response->json(), $todayStr);
+                }
+
+                $status = $response->status();
+                $apiMsg = (string) ($response->json('error.message') ?? '');
+
+                if (in_array($status, [429, 500, 502, 503, 504], true)) {
+                    $lastError = $status === 503
+                        ? 'Server Gemini AI sedang sibuk (high demand). Silakan klik "Baca Ulang dengan Gemini AI" di bawah beberapa saat lagi.'
+                        : ($status === 429
+                            ? 'Batas permintaan Gemini AI sedang penuh (429). Coba klik "Baca Ulang dengan Gemini AI" beberapa detik lagi.'
+                            : "Server Gemini AI sedang gangguan sementara (HTTP {$status}). Silakan klik \"Baca Ulang dengan Gemini AI\" di bawah.");
+
+                    if ($attempt < $maxAttempts) {
+                        sleep(2);
+
+                        continue;
+                    }
+
+                    return ['ok' => false, 'error' => $lastError];
+                }
+
+                return [
+                    'ok' => false,
+                    'error' => "Gemini API error ({$status}): ".mb_substr($apiMsg ?: $response->body(), 0, 220),
+                ];
+            } catch (\Throwable $e) {
+                $msg = $e->getMessage();
+                $isTimeout = str_contains(strtolower($msg), 'timed out') || str_contains(strtolower($msg), 'curl error 28');
+                $lastError = $isTimeout
+                    ? 'Koneksi ke Gemini AI timeout (server lambat merespons). Foto struk sudah aman tersimpan — klik "Baca Ulang dengan Gemini AI" di bawah tanpa perlu foto ulang.'
+                    : 'Koneksi ke Gemini AI terputus. Klik "Baca Ulang dengan Gemini AI" di bawah tanpa perlu foto ulang.';
+
+                if ($attempt < $maxAttempts) {
+                    sleep(2);
+
+                    continue;
+                }
+
+                return ['ok' => false, 'error' => $lastError];
+            }
         }
+
+        return ['ok' => false, 'error' => $lastError];
+    }
+
+    private function parseGeminiResponse(?array $json, string $todayStr): array
+    {
+        $text = (string) data_get($json, 'candidates.0.content.parts.0.text', '');
+        $cleaned = trim($text);
+        if (str_starts_with($cleaned, '```')) {
+            $cleaned = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $cleaned) ?? $cleaned;
+            $cleaned = trim($cleaned);
+        }
+
+        $parsed = json_decode($cleaned, true);
+        if (! is_array($parsed)) {
+            return ['ok' => false, 'error' => 'Gagal membaca format JSON dari Gemini AI. Silakan klik "Baca Ulang dengan Gemini AI".'];
+        }
+
+        $items = [];
+        foreach (($parsed['items'] ?? []) as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $name = trim((string) ($row['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $qty = max(0.01, (float) ($row['qty'] ?? 1));
+            $unitPrice = max(0, (int) round((float) ($row['unit_price'] ?? 0)));
+            $subtotal = max(0, (int) round((float) ($row['subtotal'] ?? ($qty * $unitPrice))));
+            if ($unitPrice === 0 && $subtotal > 0 && $qty > 0) {
+                $unitPrice = (int) round($subtotal / $qty);
+            }
+            $items[] = [
+                'name' => $name,
+                'qty' => $qty,
+                'unit_price' => $unitPrice,
+                'subtotal' => $subtotal,
+            ];
+        }
+
+        $totalAmount = max(0, (int) round((float) ($parsed['total_amount'] ?? 0)));
+        if ($totalAmount === 0 && ! empty($items)) {
+            $totalAmount = array_sum(array_column($items, 'subtotal'));
+        }
+
+        return [
+            'ok' => true,
+            'raw' => $cleaned,
+            'data' => [
+                'merchant' => trim((string) ($parsed['merchant'] ?? '')) ?: 'Transaksi Struk',
+                'transaction_date' => trim((string) ($parsed['transaction_date'] ?? '')) ?: $todayStr,
+                'total_amount' => $totalAmount,
+                'suggested_category' => trim((string) ($parsed['suggested_category'] ?? '')),
+                'notes' => trim((string) ($parsed['notes'] ?? '')),
+                'items' => $items,
+            ],
+        ];
     }
 
     private function detectMimeType(string $bytes, string $relativePath): string

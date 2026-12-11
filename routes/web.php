@@ -44,6 +44,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/finance', [FinanceController::class, 'index'])->name('finance.index');
     Route::get('/finance/scan', [FinanceController::class, 'scanForm'])->name('finance.scan');
     Route::post('/finance/scan', [FinanceController::class, 'scanProcess'])->name('finance.scan.process');
+    Route::post('/finance/scan/retry', [FinanceController::class, 'retryScan'])->name('finance.scan.retry');
     Route::get('/finance/create', [FinanceController::class, 'create'])->name('finance.create');
     Route::post('/finance', [FinanceController::class, 'store'])->name('finance.store');
     Route::get('/finance/report/pdf', [FinanceReportController::class, 'pdf'])->name('finance.report.pdf');

@@ -103,19 +103,19 @@
 
             <main class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5">
                 @if (session('success'))
-                    <div class="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-sm flex items-center justify-between">
-                        <span>{{ session('success') }}</span>
+                    <div class="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 text-sm break-words">
+                        {{ session('success') }}
                     </div>
                 @endif
 
                 @if (session('warning'))
-                    <div class="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 text-sm">
+                    <div class="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 text-sm break-words">
                         {{ session('warning') }}
                     </div>
                 @endif
 
                 @if (session('error'))
-                    <div class="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 text-sm">
+                    <div class="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 text-sm break-words">
                         {{ session('error') }}
                     </div>
                 @endif

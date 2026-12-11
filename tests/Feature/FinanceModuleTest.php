@@ -310,4 +310,61 @@ class FinanceModuleTest extends TestCase
             ->assertSee('Sisa Rp 1.500.000')
             ->assertSee('Di luar budget: Rp 3.000.000');
     }
+
+    public function test_user_can_retry_ai_scan_using_already_uploaded_receipt_without_reuploading(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Mandiri 2',
+            'type' => 'bank',
+            'initial_balance' => 1000000,
+            'color' => '#003D79',
+        ]);
+
+        AppSetting::setValue('gemini_api_key', 'test-gemini-key');
+        AppSetting::setValue('gemini_model', 'gemini-3.8-flash');
+
+        $receiptPath = 'receipts/2026/12/already-uploaded.jpg';
+        Storage::disk('public')->put($receiptPath, 'fake-jpg-bytes');
+
+        $fakeGeminiJson = json_encode([
+            'merchant' => 'Alfamart',
+            'transaction_date' => '2026-12-11 20:20',
+            'total_amount' => 15000,
+            'suggested_category' => 'Belanja Harian',
+            'notes' => '',
+            'items' => [
+                ['name' => 'Air Mineral', 'qty' => 1, 'unit_price' => 15000, 'subtotal' => 15000],
+            ],
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent*' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                ['text' => $fakeGeminiJson],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($user)->post(route('finance.scan.retry'), [
+            'receipt_path' => $receiptPath,
+            'wallet_id' => $wallet->id,
+        ])->assertRedirect(route('finance.create', ['type' => 'expense']));
+
+        $scanned = session('scanned_receipt');
+        $this->assertNotNull($scanned);
+        $this->assertSame('Alfamart', $scanned['merchant']);
+        $this->assertSame(15000, $scanned['total_amount']);
+        $this->assertSame($receiptPath, $scanned['receipt_path']);
+        $this->assertSame($wallet->id, $scanned['wallet_id']);
+    }
 }

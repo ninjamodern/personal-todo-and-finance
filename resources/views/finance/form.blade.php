@@ -7,6 +7,8 @@
         class="max-w-4xl bg-white rounded-2xl border border-slate-200 p-6"
         x-data="{
             type: '{{ old('type', $transaction->type ?: 'expense') }}',
+            selectedWalletId: '{{ old('wallet_id', $transaction->wallet_id) }}',
+            retrying: false,
             totalAmount: '{{ old('total_amount', \App\Support\Money::formatInput($transaction->total_amount ?? 0)) }}',
             items: @js(old('items', $initialItems)),
             addItem() {
@@ -51,19 +53,33 @@
             </div>
 
             @if ($transaction->receipt_path)
-                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center gap-4">
-                    <img src="{{ $transaction->receiptUrl() }}" alt="Struk" class="w-16 h-20 object-cover rounded-lg border border-slate-200">
-                    <div class="text-xs text-slate-600">
-                        <div class="font-semibold text-slate-800">Foto struk terlampir</div>
-                        <div class="text-slate-400">Otomatis tersimpan di server saat transaksi disimpan.</div>
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-3.5">
+                        <a href="{{ $transaction->receiptUrl() }}" target="_blank" class="shrink-0">
+                            <img src="{{ $transaction->receiptUrl() }}" alt="Struk" class="w-16 h-20 object-cover rounded-lg border border-slate-200">
+                        </a>
+                        <div class="text-xs text-slate-600">
+                            <div class="font-semibold text-slate-800">Foto struk sudah tersimpan</div>
+                            <div class="text-slate-400">Tidak perlu foto ulang jika AI sempat gagal — cukup klik tombol baca ulang di samping.</div>
+                        </div>
                     </div>
+                    <button
+                        type="submit"
+                        form="retry-ai-scan-form"
+                        @click="retrying = true"
+                        :disabled="retrying"
+                        class="shrink-0 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                    >
+                        <span x-show="!retrying">✨ Baca Ulang dengan Gemini AI</span>
+                        <span x-show="retrying" x-cloak>⏳ Membaca struk...</span>
+                    </button>
                 </div>
             @endif
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-medium text-slate-600 mb-1" x-text="type === 'transfer' ? 'Rekening Asal *' : (type === 'income' ? 'Masuk ke Rekening *' : 'Sumber Dana / Rekening *')"></label>
-                    <select name="wallet_id" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:border-brand-500 outline-none">
+                    <select name="wallet_id" x-model="selectedWalletId" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:border-brand-500 outline-none">
                         @foreach ($wallets as $w)
                             <option value="{{ $w->id }}" @selected((int) old('wallet_id', $transaction->wallet_id) === $w->id)>
                                 {{ $w->displayName() }} — {{ $w->typeLabel() }}
@@ -203,5 +219,13 @@
                 </button>
             </div>
         </form>
+
+        @if ($transaction->receipt_path)
+            <form id="retry-ai-scan-form" method="POST" action="{{ route('finance.scan.retry') }}" class="hidden">
+                @csrf
+                <input type="hidden" name="receipt_path" value="{{ old('receipt_path', $transaction->receipt_path) }}">
+                <input type="hidden" name="wallet_id" :value="selectedWalletId">
+            </form>
+        @endif
     </div>
 @endsection

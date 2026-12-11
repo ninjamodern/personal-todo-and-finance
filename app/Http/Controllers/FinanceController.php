@@ -188,6 +188,31 @@ class FinanceController extends Controller
 
         $path = $gemini->storeCompressedReceipt($request->file('receipt'));
 
+        return $this->runAiScanAndRedirect($request, $gemini, $path, $request->integer('wallet_id') ?: null);
+    }
+
+    public function retryScan(Request $request, GeminiReceiptService $gemini): RedirectResponse
+    {
+        $data = $request->validate([
+            'receipt_path' => ['required', 'string', 'max:255'],
+            'wallet_id' => ['nullable', 'exists:wallets,id'],
+        ]);
+
+        $path = ltrim($data['receipt_path'], '/');
+        if (! str_starts_with($path, 'receipts/') || str_contains($path, '..') || ! Storage::disk('public')->exists($path)) {
+            return redirect()->route('finance.scan')
+                ->with('error', 'Foto struk tidak ditemukan di server. Silakan unggah ulang.');
+        }
+
+        return $this->runAiScanAndRedirect($request, $gemini, $path, $request->integer('wallet_id') ?: null);
+    }
+
+    private function runAiScanAndRedirect(
+        Request $request,
+        GeminiReceiptService $gemini,
+        string $path,
+        ?int $walletId
+    ): RedirectResponse {
         $expenseCategories = Category::query()->expense()->orderBy('name')->get();
         $categoryNames = $expenseCategories->pluck('name')->all();
 
@@ -196,7 +221,7 @@ class FinanceController extends Controller
         if (! $result['ok']) {
             $request->session()->put('scanned_receipt', [
                 'receipt_path' => $path,
-                'wallet_id' => $request->integer('wallet_id') ?: null,
+                'wallet_id' => $walletId,
                 'merchant' => '',
                 'transaction_date' => now()->format('Y-m-d\TH:i'),
                 'total_amount' => 0,
@@ -207,7 +232,7 @@ class FinanceController extends Controller
             ]);
 
             return redirect()->route('finance.create', ['type' => 'expense'])
-                ->with('warning', 'Foto struk berhasil disimpan, tetapi pembacaan AI gagal: '.$result['error'].' — Silakan lengkapi secara manual.');
+                ->with('warning', $result['error']);
         }
 
         $data = $result['data'];
@@ -229,7 +254,7 @@ class FinanceController extends Controller
 
         $request->session()->put('scanned_receipt', [
             'receipt_path' => $path,
-            'wallet_id' => $request->integer('wallet_id') ?: null,
+            'wallet_id' => $walletId,
             'merchant' => $data['merchant'],
             'transaction_date' => $dtFormatted,
             'total_amount' => $data['total_amount'],
