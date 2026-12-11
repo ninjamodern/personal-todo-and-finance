@@ -62,10 +62,15 @@ class GeminiReceiptService
             }
         }
 
-        // Fallback: store original file as-is
-        $ext = $file->getClientOriginalExtension() ?: 'jpg';
+        // Fallback: store original file without relying on finfo
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
         $fallbackPath = "{$folder}/".Str::uuid()->toString().".{$ext}";
-        Storage::disk('public')->putFileAs($folder, $file, basename($fallbackPath));
+        $bytes = @file_get_contents($file->getRealPath());
+        if (is_string($bytes)) {
+            Storage::disk('public')->put($fallbackPath, $bytes);
+        } else {
+            Storage::disk('public')->putFileAs($folder, $file, basename($fallbackPath));
+        }
 
         return $fallbackPath;
     }
@@ -87,7 +92,7 @@ class GeminiReceiptService
         }
 
         $bytes = Storage::disk('public')->get($relativePath);
-        $mimeType = Storage::disk('public')->mimeType($relativePath) ?: 'image/jpeg';
+        $mimeType = $this->detectMimeType($bytes, $relativePath);
         $base64 = base64_encode($bytes);
 
         $categoriesText = ! empty($categoryNames)
@@ -210,5 +215,22 @@ PROMPT;
         } catch (\Throwable $e) {
             return ['ok' => false, 'error' => 'Koneksi ke Gemini AI gagal: '.$e->getMessage()];
         }
+    }
+
+    private function detectMimeType(string $bytes, string $relativePath): string
+    {
+        if (function_exists('getimagesizefromstring')) {
+            $info = @getimagesizefromstring($bytes);
+            if (is_array($info) && ! empty($info['mime'])) {
+                return (string) $info['mime'];
+            }
+        }
+
+        return match (strtolower(pathinfo($relativePath, PATHINFO_EXTENSION))) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            default => 'image/jpeg',
+        };
     }
 }

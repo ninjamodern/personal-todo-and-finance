@@ -158,7 +158,17 @@ class FinanceController extends Controller
     public function scanProcess(Request $request, GeminiReceiptService $gemini): RedirectResponse
     {
         $request->validate([
-            'receipt' => ['required', 'image', 'max:10240'],
+            'receipt' => [
+                'required',
+                'file',
+                'extensions:jpg,jpeg,png,webp',
+                'max:10240',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if ($value && @getimagesize($value->getRealPath()) === false) {
+                        $fail('File yang diunggah harus berupa gambar yang valid.');
+                    }
+                },
+            ],
             'wallet_id' => ['nullable', 'exists:wallets,id'],
         ]);
 
@@ -442,7 +452,17 @@ class FinanceController extends Controller
             'transaction_date' => ['required', 'date'],
             'total_amount' => ['required'],
             'notes' => ['nullable', 'string', 'max:2000'],
-            'receipt' => ['nullable', 'image', 'max:10240'],
+            'receipt' => [
+                'nullable',
+                'file',
+                'extensions:jpg,jpeg,png,webp',
+                'max:10240',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if ($value && @getimagesize($value->getRealPath()) === false) {
+                        $fail('File yang diunggah harus berupa gambar yang valid.');
+                    }
+                },
+            ],
             'receipt_path' => ['nullable', 'string', 'max:255'],
             'ai_raw_json' => ['nullable', 'string'],
             'items' => ['nullable', 'array'],
