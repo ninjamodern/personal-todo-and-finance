@@ -32,33 +32,50 @@
 
             <div>
                 <label class="block text-xs font-medium text-slate-600 mb-1.5">Foto Struk (Kamera HP / Galeri) *</label>
-                <label class="block border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50/50">
-                    <input
-                        type="file"
-                        name="receipt"
-                        accept="image/*"
-                        capture="environment"
-                        required
-                        class="sr-only"
-                        @change="
-                            const f = $event.target.files[0];
-                            if (f) { preview = URL.createObjectURL(f); }
-                        "
-                    >
+                <input
+                    x-ref="fileInput"
+                    type="file"
+                    name="receipt"
+                    accept="image/*"
+                    required
+                    class="sr-only"
+                    @change="
+                        const f = $event.target.files[0];
+                        if (f) { preview = URL.createObjectURL(f); }
+                    "
+                >
+
+                <div class="border-2 border-dashed border-slate-300 rounded-2xl p-5 text-center bg-slate-50/50 space-y-3">
                     <template x-if="!preview">
-                        <div class="space-y-1.5">
+                        <div class="space-y-1">
                             <div class="text-3xl">🧾</div>
-                            <div class="text-sm font-semibold text-slate-700">Klik untuk ambil foto atau pilih gambar struk</div>
+                            <div class="text-sm font-semibold text-slate-700">Ambil foto struk atau unggah dari galeri</div>
                             <div class="text-xs text-slate-400">JPG, PNG, WEBP (maks 10MB — otomatis dikompresi agar hemat hosting)</div>
                         </div>
                     </template>
                     <template x-if="preview">
                         <div class="space-y-2">
                             <img :src="preview" alt="Preview Struk" class="max-h-72 mx-auto rounded-xl border border-slate-200 shadow-xs">
-                            <div class="text-xs text-brand-600 font-medium">Klik untuk ganti foto</div>
                         </div>
                     </template>
-                </label>
+
+                    <div class="grid grid-cols-2 gap-2.5 pt-1">
+                        <button
+                            type="button"
+                            @click="$refs.fileInput.setAttribute('capture', 'environment'); $refs.fileInput.click()"
+                            class="px-3 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                        >
+                            📷 Ambil Foto (Kamera)
+                        </button>
+                        <button
+                            type="button"
+                            @click="$refs.fileInput.removeAttribute('capture'); $refs.fileInput.click()"
+                            class="px-3 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                        >
+                            🖼️ Pilih dari Galeri
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <div class="flex items-center justify-between pt-2">
