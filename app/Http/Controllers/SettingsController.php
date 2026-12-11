@@ -36,6 +36,9 @@ class SettingsController extends Controller
             'wa_finance_evening_time' => AppSetting::getValue('wa_finance_evening_time', '20:00'),
             'gemini_api_key' => $gemini->apiKey(),
             'gemini_model' => $gemini->model(),
+            'gemini_fallback_models' => $gemini->fallbackModelsString(),
+            'gemini_backup_api_key' => $gemini->backupApiKey(),
+            'gemini_backup_model' => $gemini->backupModel(),
             'finance_monthly_budget' => (int) AppSetting::getValue('finance_monthly_budget', 0),
             'scheduler_last_run_at' => AppSetting::getValue('scheduler_last_run_at'),
             'ui_theme' => AppSetting::getValue('ui_theme', 'emerald'),
@@ -116,12 +119,18 @@ class SettingsController extends Controller
         $data = $request->validate([
             'gemini_api_key' => ['nullable', 'string', 'max:255'],
             'gemini_model' => ['required', 'string', 'max:100'],
+            'gemini_fallback_models' => ['nullable', 'string', 'max:255'],
+            'gemini_backup_api_key' => ['nullable', 'string', 'max:255'],
+            'gemini_backup_model' => ['nullable', 'string', 'max:100'],
             'finance_monthly_budget' => ['required', 'integer', 'min:0'],
             'wa_finance_evening_time' => ['required', 'date_format:H:i'],
         ]);
 
         AppSetting::setValue('gemini_api_key', $data['gemini_api_key'] ?? null);
         AppSetting::setValue('gemini_model', trim($data['gemini_model']));
+        AppSetting::setValue('gemini_fallback_models', trim((string) ($data['gemini_fallback_models'] ?? '')));
+        AppSetting::setValue('gemini_backup_api_key', $data['gemini_backup_api_key'] ?? null);
+        AppSetting::setValue('gemini_backup_model', trim((string) ($data['gemini_backup_model'] ?? '')) ?: null);
         AppSetting::setValue('finance_monthly_budget', (string) $data['finance_monthly_budget']);
         AppSetting::setValue('wa_finance_evening_time', $data['wa_finance_evening_time']);
 

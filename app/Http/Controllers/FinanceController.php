@@ -264,8 +264,12 @@ class FinanceController extends Controller
             'ai_raw_json' => $result['raw'] ?? null,
         ]);
 
+        $usedInfo = ! empty($result['model_used'])
+            ? " ({$result['model_used']} · {$result['source_used']})"
+            : '';
+
         return redirect()->route('finance.create', ['type' => 'expense'])
-            ->with('success', 'Struk berhasil dibaca oleh Gemini AI! Periksa rincian item di bawah lalu klik Simpan.');
+            ->with('success', "Struk berhasil dibaca oleh Gemini AI{$usedInfo}! Periksa rincian item di bawah lalu klik Simpan.");
     }
 
     public function create(Request $request): View

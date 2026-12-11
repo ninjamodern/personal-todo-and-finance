@@ -11,10 +11,16 @@ use Illuminate\Support\Str;
 class GeminiReceiptService
 {
     public const DEFAULT_MODEL = 'gemini-3.8-flash';
+    public const DEFAULT_FALLBACK_MODELS = 'gemini-3.5-flash, gemini-3.5-flash-lite';
 
     public function apiKey(): ?string
     {
         return AppSetting::getValue('gemini_api_key') ?: config('services.gemini.api_key');
+    }
+
+    public function backupApiKey(): ?string
+    {
+        return AppSetting::getValue('gemini_backup_api_key');
     }
 
     public function model(): string
@@ -22,9 +28,34 @@ class GeminiReceiptService
         return (string) (AppSetting::getValue('gemini_model') ?: config('services.gemini.model', self::DEFAULT_MODEL));
     }
 
+    public function fallbackModelsString(): string
+    {
+        return (string) AppSetting::getValue('gemini_fallback_models', self::DEFAULT_FALLBACK_MODELS);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function fallbackModels(): array
+    {
+        $raw = $this->fallbackModelsString();
+
+        return array_values(array_unique(array_filter(
+            array_map('trim', explode(',', $raw)),
+            fn (string $m) => $m !== ''
+        )));
+    }
+
+    public function backupModel(): ?string
+    {
+        $val = trim((string) AppSetting::getValue('gemini_backup_model', ''));
+
+        return $val !== '' ? $val : null;
+    }
+
     public function isConfigured(): bool
     {
-        return ! empty($this->apiKey());
+        return ! empty($this->apiKey()) || ! empty($this->backupApiKey());
     }
 
     /**
@@ -41,8 +72,8 @@ class GeminiReceiptService
             $img = @imagecreatefromstring($rawBytes);
             if ($img !== false) {
                 $width = imagesx($img);
-                if ($width > 1200) {
-                    $scaled = @imagescale($img, 1200);
+                if ($width > 900) {
+                    $scaled = @imagescale($img, 900);
                     if ($scaled !== false) {
                         imagedestroy($img);
                         $img = $scaled;
@@ -50,7 +81,7 @@ class GeminiReceiptService
                 }
 
                 ob_start();
-                imagejpeg($img, null, 75);
+                imagejpeg($img, null, 70);
                 $compressed = ob_get_clean();
                 imagedestroy($img);
 
@@ -82,8 +113,7 @@ class GeminiReceiptService
      */
     public function scanReceipt(string $relativePath, array $categoryNames = []): array
     {
-        $apiKey = $this->apiKey();
-        if (empty($apiKey)) {
+        if (! $this->isConfigured()) {
             return ['ok' => false, 'error' => 'Gemini API Key belum diisi. Silakan isi di menu Pengaturan.'];
         }
 
@@ -127,9 +157,6 @@ Aturan penting:
 - Jika hanya ada 1 baris/total tanpa rincian item, buat 1 item dengan nama sesuai deskripsi struk.
 PROMPT;
 
-        $model = $this->model();
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
-
         $payload = [
             'contents' => [
                 [
@@ -150,39 +177,52 @@ PROMPT;
             ],
         ];
 
-        $maxAttempts = 2;
+        $candidates = $this->buildAttemptPlan();
         $lastError = 'Gagal menghubungi Gemini AI.';
 
-        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+        foreach ($candidates as $candidate) {
+            $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$candidate['model']}:generateContent";
+
             try {
-                $response = Http::withHeaders(['x-goog-api-key' => $apiKey])
+                $response = Http::withHeaders(['x-goog-api-key' => $candidate['api_key']])
                     ->acceptJson()
                     ->asJson()
-                    ->connectTimeout(15)
-                    ->timeout(60)
+                    ->connectTimeout(12)
+                    ->timeout(45)
                     ->post($endpoint, $payload);
 
                 if ($response->successful()) {
-                    return $this->parseGeminiResponse($response->json(), $todayStr);
+                    $parsed = $this->parseGeminiResponse($response->json(), $todayStr);
+                    if ($parsed['ok']) {
+                        $parsed['model_used'] = $candidate['model'];
+                        $parsed['source_used'] = $candidate['source'];
+
+                        return $parsed;
+                    }
+
+                    $lastError = $parsed['error'];
+
+                    continue;
                 }
 
                 $status = $response->status();
                 $apiMsg = (string) ($response->json('error.message') ?? '');
 
-                if (in_array($status, [429, 500, 502, 503, 504], true)) {
+                if (in_array($status, [404, 429, 500, 502, 503, 504], true)) {
                     $lastError = $status === 503
-                        ? 'Server Gemini AI sedang sibuk (high demand). Silakan klik "Baca Ulang dengan Gemini AI" di bawah beberapa saat lagi.'
+                        ? 'Semua model Gemini AI sedang sibuk (high demand). Silakan klik "Baca Ulang dengan Gemini AI" beberapa saat lagi.'
                         : ($status === 429
                             ? 'Batas permintaan Gemini AI sedang penuh (429). Coba klik "Baca Ulang dengan Gemini AI" beberapa detik lagi.'
-                            : "Server Gemini AI sedang gangguan sementara (HTTP {$status}). Silakan klik \"Baca Ulang dengan Gemini AI\" di bawah.");
+                            : "Model {$candidate['model']} gagal (HTTP {$status}).");
 
-                    if ($attempt < $maxAttempts) {
-                        sleep(2);
+                    continue;
+                }
 
-                        continue;
-                    }
+                // Auth/permission error on primary key -> still allow trying backup key if present
+                if (in_array($status, [401, 403], true)) {
+                    $lastError = "API Key ({$candidate['source']}) ditolak (HTTP {$status}): ".mb_substr($apiMsg, 0, 180);
 
-                    return ['ok' => false, 'error' => $lastError];
+                    continue;
                 }
 
                 return [
@@ -193,20 +233,61 @@ PROMPT;
                 $msg = $e->getMessage();
                 $isTimeout = str_contains(strtolower($msg), 'timed out') || str_contains(strtolower($msg), 'curl error 28');
                 $lastError = $isTimeout
-                    ? 'Koneksi ke Gemini AI timeout (server lambat merespons). Foto struk sudah aman tersimpan — klik "Baca Ulang dengan Gemini AI" di bawah tanpa perlu foto ulang.'
-                    : 'Koneksi ke Gemini AI terputus. Klik "Baca Ulang dengan Gemini AI" di bawah tanpa perlu foto ulang.';
+                    ? 'Koneksi ke Gemini AI timeout (server lambat merespons). Foto struk sudah aman tersimpan — klik "Baca Ulang dengan Gemini AI" tanpa perlu foto ulang.'
+                    : 'Koneksi ke Gemini AI terputus. Klik "Baca Ulang dengan Gemini AI" tanpa perlu foto ulang.';
 
-                if ($attempt < $maxAttempts) {
-                    sleep(2);
-
-                    continue;
-                }
-
-                return ['ok' => false, 'error' => $lastError];
+                continue;
             }
         }
 
         return ['ok' => false, 'error' => $lastError];
+    }
+
+    /**
+     * Build ordered list of (api_key, model, source) attempts:
+     * 1. Primary API key across primary model + fallback models
+     * 2. Backup API key (if configured) across backup model (if set) + primary + fallback models
+     *
+     * @return array<int, array{api_key: string, model: string, source: string}>
+     */
+    private function buildAttemptPlan(): array
+    {
+        $primaryModels = array_values(array_unique(array_merge(
+            [$this->model()],
+            $this->fallbackModels()
+        )));
+
+        $plan = [];
+
+        $primaryKey = $this->apiKey();
+        if (! empty($primaryKey)) {
+            foreach ($primaryModels as $m) {
+                $plan[] = [
+                    'api_key' => $primaryKey,
+                    'model' => $m,
+                    'source' => 'API Utama',
+                ];
+            }
+        }
+
+        $backupKey = $this->backupApiKey();
+        if (! empty($backupKey)) {
+            $backupModels = $primaryModels;
+            if ($this->backupModel()) {
+                array_unshift($backupModels, $this->backupModel());
+                $backupModels = array_values(array_unique($backupModels));
+            }
+
+            foreach ($backupModels as $m) {
+                $plan[] = [
+                    'api_key' => $backupKey,
+                    'model' => $m,
+                    'source' => 'API Cadangan',
+                ];
+            }
+        }
+
+        return $plan;
     }
 
     private function parseGeminiResponse(?array $json, string $todayStr): array

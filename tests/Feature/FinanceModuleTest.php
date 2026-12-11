@@ -367,4 +367,56 @@ class FinanceModuleTest extends TestCase
         $this->assertSame($receiptPath, $scanned['receipt_path']);
         $this->assertSame($wallet->id, $scanned['wallet_id']);
     }
+
+    public function test_gemini_falls_back_to_secondary_model_and_backup_api_key_on_503(): void
+    {
+        Storage::fake('public');
+
+        AppSetting::setValue('gemini_api_key', 'primary-key');
+        AppSetting::setValue('gemini_model', 'gemini-3.8-flash');
+        AppSetting::setValue('gemini_fallback_models', 'gemini-3.5-flash');
+        AppSetting::setValue('gemini_backup_api_key', 'backup-pro-key');
+        AppSetting::setValue('gemini_backup_model', 'gemini-3.8-pro');
+
+        $receiptPath = 'receipts/2026/12/failover.jpg';
+        Storage::disk('public')->put($receiptPath, 'fake-jpg-bytes');
+
+        $successJson = json_encode([
+            'merchant' => 'Toko Failover',
+            'transaction_date' => '2026-12-12 00:40',
+            'total_amount' => 42000,
+            'suggested_category' => 'Belanja Harian',
+            'notes' => '',
+            'items' => [
+                ['name' => 'Kopi', 'qty' => 1, 'unit_price' => 42000, 'subtotal' => 42000],
+            ],
+        ]);
+
+        Http::fake(function ($request) use ($successJson) {
+            // Primary key always returns 503 high demand
+            if ($request->header('x-goog-api-key')[0] === 'primary-key') {
+                return Http::response(['error' => ['message' => 'High demand']], 503);
+            }
+
+            // Backup key with backup model succeeds!
+            if ($request->header('x-goog-api-key')[0] === 'backup-pro-key'
+                && str_contains($request->url(), 'gemini-3.8-pro')) {
+                return Http::response([
+                    'candidates' => [
+                        ['content' => ['parts' => [['text' => $successJson]]]],
+                    ],
+                ], 200);
+            }
+
+            return Http::response(['error' => ['message' => 'Unexpected']], 500);
+        });
+
+        $service = new \App\Services\GeminiReceiptService;
+        $result = $service->scanReceipt($receiptPath);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('Toko Failover', $result['data']['merchant']);
+        $this->assertSame('gemini-3.8-pro', $result['model_used']);
+        $this->assertSame('API Cadangan', $result['source_used']);
+    }
 }

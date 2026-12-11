@@ -135,7 +135,7 @@
                 <form method="POST" action="{{ route('settings.finance') }}" class="space-y-3.5">
                     @csrf
                     <div>
-                        <label class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key (Google AI Studio)</label>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key Utama (Google AI Studio)</label>
                         <input
                             type="password"
                             name="gemini_api_key"
@@ -147,7 +147,7 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs font-medium text-slate-600 mb-1">Model Gemini AI</label>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Model Utama</label>
                             <input
                                 type="text"
                                 name="gemini_model"
@@ -158,15 +158,53 @@
                             >
                         </div>
                         <div>
-                            <label class="block text-xs font-medium text-slate-600 mb-1">Jam Rekap Keuangan WA (WIB)</label>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Model Cadangan / Fallback (pisah koma)</label>
                             <input
-                                type="time"
-                                name="wa_finance_evening_time"
-                                value="{{ old('wa_finance_evening_time', $settings['wa_finance_evening_time']) }}"
-                                required
-                                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                type="text"
+                                name="gemini_fallback_models"
+                                value="{{ old('gemini_fallback_models', $settings['gemini_fallback_models']) }}"
+                                placeholder="gemini-3.5-flash, gemini-3.5-flash-lite"
+                                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-500 outline-none"
                             >
                         </div>
+                    </div>
+
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+                        <div class="text-xs font-semibold text-slate-700">Akun Gemini Cadangan (Opsional — Failover Otomatis)</div>
+                        <p class="text-[11px] text-slate-500 -mt-1">Jika semua model di API Key utama sedang sibuk (503) atau limit (429), sistem otomatis pindah ke API Key akun ke-2 ini.</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key Cadangan (Akun ke-2)</label>
+                                <input
+                                    type="password"
+                                    name="gemini_backup_api_key"
+                                    value="{{ old('gemini_backup_api_key', $settings['gemini_backup_api_key']) }}"
+                                    placeholder="AIza... (opsional)"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                >
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Model Khusus Akun Cadangan (Opsional)</label>
+                                <input
+                                    type="text"
+                                    name="gemini_backup_model"
+                                    value="{{ old('gemini_backup_model', $settings['gemini_backup_model']) }}"
+                                    placeholder="Kosongkan untuk pakai model utama"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                                >
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">Jam Rekap Keuangan WA (WIB)</label>
+                        <input
+                            type="time"
+                            name="wa_finance_evening_time"
+                            value="{{ old('wa_finance_evening_time', $settings['wa_finance_evening_time']) }}"
+                            required
+                            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 outline-none"
+                        >
                     </div>
 
                     <div>
