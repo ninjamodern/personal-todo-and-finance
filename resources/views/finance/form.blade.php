@@ -8,7 +8,14 @@
         x-data="{
             type: '{{ old('type', $transaction->type ?: 'expense') }}',
             selectedWalletId: '{{ old('wallet_id', $transaction->wallet_id) }}',
+            transactionDate: '{{ old('transaction_date', $transaction->transaction_date?->format('Y-m-d\TH:i') ?? now()->format('Y-m-d\TH:i')) }}',
             retrying: false,
+            setYesterday() {
+                const dt = this.transactionDate ? new Date(this.transactionDate) : new Date();
+                dt.setDate(dt.getDate() - 1);
+                const pad = (n) => String(n).padStart(2, '0');
+                this.transactionDate = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+            },
             totalAmount: '{{ old('total_amount', \App\Support\Money::formatInput($transaction->total_amount ?? 0)) }}',
             items: @js(old('items', $initialItems)),
             addItem() {
@@ -132,11 +139,16 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1">Tanggal &amp; Jam *</label>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs font-medium text-slate-600">Tanggal &amp; Jam *</label>
+                        <button type="button" @click="setYesterday()" class="text-[11px] font-semibold text-brand-600 hover:underline cursor-pointer">
+                            ← Geser ke Kemarin
+                        </button>
+                    </div>
                     <input
                         type="datetime-local"
                         name="transaction_date"
-                        value="{{ old('transaction_date', $transaction->transaction_date?->format('Y-m-d\TH:i') ?? now()->format('Y-m-d\TH:i')) }}"
+                        x-model="transactionDate"
                         required
                         class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-brand-500 outline-none"
                     >
