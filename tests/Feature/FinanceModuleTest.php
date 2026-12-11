@@ -1,0 +1,256 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AppSetting;
+use App\Models\Category;
+use App\Models\NotificationLog;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Models\Wallet;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class FinanceModuleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_multi_wallet_balances_follow_expense_income_and_transfer(): void
+    {
+        $user = User::factory()->create();
+        $catExpense = Category::query()->expense()->first()
+            ?? Category::query()->create(['name' => 'Transportasi', 'type' => 'expense', 'color' => '#0ea5e9']);
+        $catIncome = Category::query()->income()->first()
+            ?? Category::query()->create(['name' => 'Gaji', 'type' => 'income', 'color' => '#059669']);
+
+        $cash = Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Cash Dompet',
+            'type' => 'cash',
+            'initial_balance' => 200000,
+            'color' => '#059669',
+        ]);
+
+        $bca = Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'BCA',
+            'type' => 'bank',
+            'initial_balance' => 5000000,
+            'color' => '#0284c7',
+        ]);
+
+        // 1. Bayar parkir Rp 5.000 pakai Cash
+        $this->actingAs($user)->post(route('finance.store'), [
+            'type' => 'expense',
+            'wallet_id' => $cash->id,
+            'category_id' => $catExpense->id,
+            'merchant' => 'Parkir Minimarket',
+            'transaction_date' => now()->format('Y-m-d\TH:i'),
+            'total_amount' => 5000,
+            'items' => [
+                ['name' => 'Parkir Motor', 'qty' => 1, 'unit_price' => 5000, 'subtotal' => 5000],
+            ],
+        ])->assertRedirect(route('finance.index'));
+
+        $this->assertEquals(195000.0, $cash->currentBalance());
+        $this->assertEquals(5000000.0, $bca->currentBalance());
+
+        // 2. Belanja Rp 150.000 pakai BCA
+        $this->actingAs($user)->post(route('finance.store'), [
+            'type' => 'expense',
+            'wallet_id' => $bca->id,
+            'category_id' => $catExpense->id,
+            'merchant' => 'Supermarket',
+            'transaction_date' => now()->format('Y-m-d\TH:i'),
+            'total_amount' => 150000,
+        ])->assertRedirect(route('finance.index'));
+
+        $this->assertEquals(195000.0, $cash->currentBalance());
+        $this->assertEquals(4850000.0, $bca->currentBalance());
+
+        // 3. Pemasukan Rp 1.000.000 masuk BCA
+        $this->actingAs($user)->post(route('finance.store'), [
+            'type' => 'income',
+            'wallet_id' => $bca->id,
+            'category_id' => $catIncome->id,
+            'merchant' => 'Honor Proyek',
+            'transaction_date' => now()->format('Y-m-d\TH:i'),
+            'total_amount' => 1000000,
+        ])->assertRedirect(route('finance.index'));
+
+        $this->assertEquals(5850000.0, $bca->currentBalance());
+
+        // 4. Tarik tunai / Transfer BCA -> Cash Rp 300.000
+        $this->actingAs($user)->post(route('finance.store'), [
+            'type' => 'transfer',
+            'wallet_id' => $bca->id,
+            'destination_wallet_id' => $cash->id,
+            'merchant' => 'Tarik Tunai ATM',
+            'transaction_date' => now()->format('Y-m-d\TH:i'),
+            'total_amount' => 300000,
+        ])->assertRedirect(route('finance.index'));
+
+        $this->assertEquals(5550000.0, $bca->currentBalance());
+        $this->assertEquals(495000.0, $cash->currentBalance());
+    }
+
+    public function test_wallet_accepts_indonesian_decimal_comma_initial_balance(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post(route('wallets.store'), [
+            'name' => 'BCA Utama',
+            'account_number' => '1234567890',
+            'type' => 'bank',
+            'initial_balance' => '85661585,51',
+            'color' => '#00529C',
+        ])->assertRedirect();
+
+        $wallet = Wallet::query()->where('name', 'BCA Utama')->first();
+        $this->assertNotNull($wallet);
+        $this->assertEquals(85661585.51, $wallet->initial_balance);
+        $this->assertEquals(85661585.51, $wallet->currentBalance());
+        $this->assertSame('Rp 85.661.585,51', \App\Support\Money::format($wallet->currentBalance()));
+    }
+
+    public function test_gemini_38_flash_scans_receipt_with_items_and_saves_compressed_photo(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Cash',
+            'type' => 'cash',
+            'initial_balance' => 100000,
+            'color' => '#059669',
+        ]);
+
+        AppSetting::setValue('gemini_api_key', 'test-gemini-key');
+        AppSetting::setValue('gemini_model', 'gemini-3.8-flash');
+
+        $fakeGeminiJson = json_encode([
+            'merchant' => 'Indomaret Sudirman',
+            'transaction_date' => '2026-12-11 08:15',
+            'total_amount' => 27000,
+            'suggested_category' => 'Belanja Harian',
+            'notes' => 'Bayar tunai',
+            'items' => [
+                ['name' => 'Aqua 600ml', 'qty' => 2, 'unit_price' => 4500, 'subtotal' => 9000],
+                ['name' => 'Roti Tawar', 'qty' => 1, 'unit_price' => 18000, 'subtotal' => 18000],
+            ],
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent*' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                ['text' => $fakeGeminiJson],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $image = UploadedFile::fake()->image('struk.jpg', 800, 1200);
+
+        $response = $this->actingAs($user)->post(route('finance.scan.process'), [
+            'receipt' => $image,
+            'wallet_id' => $wallet->id,
+        ]);
+
+        $response->assertRedirect(route('finance.create', ['type' => 'expense']));
+
+        $scanned = session('scanned_receipt');
+        $this->assertNotNull($scanned);
+        $this->assertSame('Indomaret Sudirman', $scanned['merchant']);
+        $this->assertSame(27000, $scanned['total_amount']);
+        $this->assertCount(2, $scanned['items']);
+        $this->assertTrue(Storage::disk('public')->exists($scanned['receipt_path']));
+    }
+
+    public function test_pdf_reports_generate_for_all_category_and_wallet_scopes(): void
+    {
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'BCA',
+            'type' => 'bank',
+            'initial_balance' => 1000000,
+            'color' => '#0284c7',
+        ]);
+        $category = Category::query()->expense()->first()
+            ?? Category::query()->create(['name' => 'Makan & Minum', 'type' => 'expense', 'color' => '#f59e0b']);
+
+        $trx = Transaction::query()->create([
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'category_id' => $category->id,
+            'type' => 'expense',
+            'merchant' => 'Warung Kopi',
+            'transaction_date' => now(),
+            'total_amount' => 35000,
+        ]);
+        $trx->items()->create(['name' => 'Kopi Susu', 'qty' => 1, 'unit_price' => 35000, 'subtotal' => 35000]);
+
+        $month = now()->format('Y-m');
+
+        foreach (['all', 'category', 'wallet'] as $scope) {
+            $res = $this->actingAs($user)->get(route('finance.report.pdf', [
+                'month' => $month,
+                'scope' => $scope,
+                'category_id' => $category->id,
+                'wallet_id' => $wallet->id,
+            ]));
+
+            $res->assertStatus(200);
+            $this->assertStringContainsString('application/pdf', (string) $res->headers->get('content-type'));
+        }
+    }
+
+    public function test_evening_finance_wa_recap_and_unified_dashboard_views(): void
+    {
+        $user = User::factory()->create();
+        Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Cash',
+            'type' => 'cash',
+            'initial_balance' => 500000,
+            'color' => '#059669',
+        ]);
+
+        // Unified dashboard modes
+        foreach (['all', 'todo', 'habit', 'finance'] as $mode) {
+            $this->actingAs($user)->get(route('dashboard', ['view' => $mode]))->assertStatus(200);
+        }
+
+        // WA evening finance recap at 20:00 WIB
+        AppSetting::setValue('wa_enabled', '1');
+        AppSetting::setValue('onesender_api_url', 'https://sender.example.test/api/v1/messages');
+        AppSetting::setValue('onesender_api_key', 'secret-key');
+        AppSetting::setValue('onesender_recipient_phone', '081234567890');
+        AppSetting::setValue('finance_monthly_budget', '3000000');
+        AppSetting::setValue('wa_finance_evening_time', '20:00');
+        AppSetting::setValue('wa_last_morning_summary_date', '2026-12-11');
+        AppSetting::setValue('wa_last_habit_evening_date', '2026-12-11');
+
+        Http::fake([
+            'https://sender.example.test/api/v1/messages' => Http::response(['status' => 'ok'], 200),
+        ]);
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 11, 20, 0, 0, 'Asia/Jakarta'));
+        $this->artisan('app:send-wa-notifications')->assertExitCode(0);
+        $this->artisan('app:send-wa-notifications')->assertExitCode(0);
+
+        $this->assertSame(1, NotificationLog::query()->where('type', 'finance_evening')->count());
+
+        Carbon::setTestNow();
+    }
+}
