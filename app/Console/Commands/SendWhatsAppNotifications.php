@@ -295,6 +295,17 @@ class SendWhatsAppNotifications extends Command
             ->whereBetween('transaction_date', [$monthStart, $monthEnd])
             ->sum('total_amount'), 2);
 
+        $budgetedMonthExpense = round((float) Transaction::query()
+            ->where('type', 'expense')
+            ->whereBetween('transaction_date', [$monthStart, $monthEnd])
+            ->where(function ($q) {
+                $q->whereNull('category_id')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('exclude_from_budget', false));
+            })
+            ->sum('total_amount'), 2);
+
+        $excludedMonthExpense = max(0.0, round($monthExpenseTotal - $budgetedMonthExpense, 2));
+
         $monthlyBudget = (float) AppSetting::getValue('finance_monthly_budget', 0);
 
         $wallets = Wallet::query()->where('is_active', true)->orderBy('name')->get();
@@ -319,10 +330,11 @@ class SendWhatsAppNotifications extends Command
         $lines[] = 'Pengeluaran bulan ini: *'.Money::format($monthExpenseTotal).'*';
 
         if ($monthlyBudget > 0) {
-            $pct = (int) round(($monthExpenseTotal / $monthlyBudget) * 100);
-            $remaining = max(0, $monthlyBudget - $monthExpenseTotal);
+            $pct = (int) round(($budgetedMonthExpense / $monthlyBudget) * 100);
+            $remaining = max(0, $monthlyBudget - $budgetedMonthExpense);
             $warn = $pct >= 100 ? '🚨' : ($pct >= 80 ? '⚠️' : '✅');
-            $lines[] = "{$warn} Budget bulanan: {$pct}% terpakai (sisa ".Money::format($remaining).')';
+            $extra = $excludedMonthExpense > 0 ? ' · di luar budget '.Money::format($excludedMonthExpense) : '';
+            $lines[] = "{$warn} Budget bulanan: {$pct}% terpakai (sisa ".Money::format($remaining).$extra.')';
         }
 
         if (! empty($walletLines)) {

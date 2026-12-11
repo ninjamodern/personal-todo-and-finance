@@ -56,6 +56,14 @@
                                 class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-500 outline-none"
                             >
                         </div>
+                        <label class="flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
+                            <input type="hidden" name="exclude_from_budget" value="0">
+                            <input type="checkbox" name="exclude_from_budget" value="1" class="mt-0.5 rounded border-slate-300 text-brand-600">
+                            <span>
+                                <span class="font-semibold text-slate-700">Kecualikan dari Budget Bulanan</span>
+                                <span class="block text-[11px] text-slate-400">Saldo rekening tetap berkurang, tapi tidak memotong kuota budget bulanan (cocok untuk kategori Eksternal/Talangan).</span>
+                            </span>
+                        </label>
                     @endif
                     <div>
                         <label class="block text-xs font-medium text-slate-600 mb-1">Warna Badge</label>
@@ -92,8 +100,13 @@
                                         min="0"
                                         placeholder="Budget/bln (Rp)"
                                         title="Batas budget bulanan (Rp)"
-                                        class="w-36 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-brand-500 outline-none"
+                                        class="w-32 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-brand-500 outline-none"
                                     >
+                                    <input type="hidden" name="exclude_from_budget" value="0">
+                                    <label class="inline-flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer whitespace-nowrap" title="Kecualikan dari Budget Bulanan">
+                                        <input type="checkbox" name="exclude_from_budget" value="1" @checked($category->exclude_from_budget) class="rounded border-slate-300 text-brand-600">
+                                        <span>Di luar budget</span>
+                                    </label>
                                 @endif
                                 <span class="text-xs text-slate-400 hidden sm:inline whitespace-nowrap">
                                     @if ($type === 'habit')

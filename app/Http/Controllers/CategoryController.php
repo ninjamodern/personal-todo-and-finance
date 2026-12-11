@@ -64,6 +64,7 @@ class CategoryController extends Controller
             'name' => $data['name'],
             'type' => $data['type'],
             'color' => $data['color'],
+            'exclude_from_budget' => $data['type'] === 'expense' && $request->boolean('exclude_from_budget'),
         ]);
 
         if ($data['type'] === 'expense' && isset($data['monthly_limit']) && (int) $data['monthly_limit'] > 0) {
@@ -87,6 +88,9 @@ class CategoryController extends Controller
         $category->update([
             'name' => $data['name'],
             'color' => $data['color'],
+            'exclude_from_budget' => $category->type === 'expense'
+                ? $request->boolean('exclude_from_budget')
+                : false,
         ]);
 
         if ($category->type === 'expense' && $request->has('monthly_limit')) {

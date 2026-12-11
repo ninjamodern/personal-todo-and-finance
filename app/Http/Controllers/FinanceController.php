@@ -64,8 +64,20 @@ class FinanceController extends Controller
             ->whereDate('transaction_date', now()->toDateString())
             ->sum('total_amount'), 2);
 
+        $budgetedMonthExpense = round((float) Transaction::query()
+            ->where('user_id', $user->id)
+            ->where('type', 'expense')
+            ->whereBetween('transaction_date', [$periodStart, $periodEnd])
+            ->where(function ($q) {
+                $q->whereNull('category_id')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('exclude_from_budget', false));
+            })
+            ->sum('total_amount'), 2);
+
+        $excludedMonthExpense = max(0.0, round($monthExpense - $budgetedMonthExpense, 2));
+
         $monthlyBudget = (int) AppSetting::getValue('finance_monthly_budget', 0);
-        $budgetPercent = $monthlyBudget > 0 ? min(100, (int) round(($monthExpense / $monthlyBudget) * 100)) : 0;
+        $budgetPercent = $monthlyBudget > 0 ? min(100, (int) round(($budgetedMonthExpense / $monthlyBudget) * 100)) : 0;
 
         $query = Transaction::query()
             ->with(['wallet', 'destinationWallet', 'category', 'items'])
@@ -123,6 +135,8 @@ class FinanceController extends Controller
             'wallets',
             'totalBalance',
             'monthExpense',
+            'budgetedMonthExpense',
+            'excludedMonthExpense',
             'monthIncome',
             'todayExpense',
             'monthlyBudget',

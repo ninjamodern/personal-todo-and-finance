@@ -104,10 +104,15 @@
 
                 @if ($stats['monthly_budget'] > 0)
                     <div class="space-y-1">
-                        <div class="flex items-center justify-between text-xs">
-                            <span class="text-slate-600 font-medium">Budget Bulanan: Rp {{ number_format($stats['monthly_budget'], 0, ',', '.') }}</span>
+                        <div class="flex flex-wrap items-center justify-between gap-1 text-xs">
+                            <span class="text-slate-600 font-medium">
+                                Budget Bulanan: {{ \App\Support\Money::format($stats['monthly_budget']) }}
+                                @if ($stats['excluded_month_expense'] > 0)
+                                    <span class="text-slate-400 font-normal">(di luar budget: {{ \App\Support\Money::format($stats['excluded_month_expense']) }})</span>
+                                @endif
+                            </span>
                             <span class="font-semibold {{ $stats['budget_percent'] >= 100 ? 'text-rose-600' : 'text-slate-700' }}">
-                                Sisa Rp {{ number_format(max(0, $stats['monthly_budget'] - $stats['month_expense']), 0, ',', '.') }}
+                                Sisa {{ \App\Support\Money::format(max(0, $stats['monthly_budget'] - $stats['budgeted_month_expense'])) }}
                             </span>
                         </div>
                         <div class="h-2 rounded-full bg-slate-100 overflow-hidden">

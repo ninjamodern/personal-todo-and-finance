@@ -253,4 +253,61 @@ class FinanceModuleTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_excluded_category_deducts_wallet_but_not_monthly_budget(): void
+    {
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->id,
+            'name' => 'BCA',
+            'type' => 'bank',
+            'initial_balance' => 10000000,
+            'color' => '#00529C',
+        ]);
+
+        AppSetting::setValue('finance_monthly_budget', '2000000');
+
+        $this->actingAs($user)->post(route('categories.store'), [
+            'name' => 'Eksternal / Talangan',
+            'type' => 'expense',
+            'color' => '#64748b',
+            'exclude_from_budget' => '1',
+        ])->assertRedirect();
+
+        $externalCat = Category::query()->where('name', 'Eksternal / Talangan')->first();
+        $this->assertNotNull($externalCat);
+        $this->assertTrue($externalCat->exclude_from_budget);
+
+        $normalCat = Category::query()->expense()->where('exclude_from_budget', false)->first();
+
+        // Normal expense Rp 500.000 (25% of 2jt budget)
+        $this->actingAs($user)->post(route('finance.store'), [
+            'type' => 'expense',
+            'wallet_id' => $wallet->id,
+            'category_id' => $normalCat->id,
+            'merchant' => 'Makan Siang',
+            'transaction_date' => now()->format('Y-m-d\TH:i'),
+            'total_amount' => 500000,
+        ])->assertRedirect(route('finance.index'));
+
+        // External expense Rp 3.000.000 (excluded from budget!)
+        $this->actingAs($user)->post(route('finance.store'), [
+            'type' => 'expense',
+            'wallet_id' => $wallet->id,
+            'category_id' => $externalCat->id,
+            'merchant' => 'Talangan Proyek',
+            'transaction_date' => now()->format('Y-m-d\TH:i'),
+            'total_amount' => 3000000,
+        ])->assertRedirect(route('finance.index'));
+
+        // Wallet balance deducts BOTH (10jt - 3.5jt = 6.5jt)
+        $this->assertEquals(6500000.0, $wallet->currentBalance());
+
+        // Finance page shows 25% budget used & Sisa Rp 1.500.000 (not 100%!)
+        $this->actingAs($user)->get(route('finance.index'))
+            ->assertStatus(200)
+            ->assertSee('25%')
+            ->assertSee('Sisa Rp 1.500.000')
+            ->assertSee('Di luar budget: Rp 3.000.000');
+    }
 }

@@ -65,7 +65,7 @@
             </div>
             @if ($monthlyBudget > 0)
                 <div class="mt-1 text-sm font-bold text-slate-800">
-                    Sisa Rp {{ number_format(max(0, $monthlyBudget - $monthExpense), 0, ',', '.') }}
+                    Sisa {{ \App\Support\Money::format(max(0, $monthlyBudget - $budgetedMonthExpense)) }}
                 </div>
                 <div class="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
@@ -73,7 +73,12 @@
                         style="width: {{ $budgetPercent }}%"
                     ></div>
                 </div>
-                <div class="mt-1 text-[10px] text-slate-400">Batas: Rp {{ number_format($monthlyBudget, 0, ',', '.') }}</div>
+                <div class="mt-1 text-[10px] text-slate-400">
+                    Batas: {{ \App\Support\Money::format($monthlyBudget) }}
+                    @if ($excludedMonthExpense > 0)
+                        · Di luar budget: {{ \App\Support\Money::format($excludedMonthExpense) }}
+                    @endif
+                </div>
             @else
                 <div class="mt-1 text-xs text-slate-400">Belum diatur</div>
                 <a href="{{ route('settings.index') }}" class="mt-1 inline-block text-xs text-brand-600 font-medium hover:underline">Atur budget →</a>
@@ -247,6 +252,9 @@
                                 <span class="flex items-center gap-1.5 font-medium text-slate-700">
                                     <span class="w-2.5 h-2.5 rounded-full" style="background-color: {{ $cat->color }}"></span>
                                     {{ $cat->name }}
+                                    @if ($cat->exclude_from_budget)
+                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[9px] font-semibold text-slate-500">Di luar budget</span>
+                                    @endif
                                 </span>
                                 <span class="font-semibold text-slate-900">Rp {{ number_format($spent, 0, ',', '.') }}</span>
                             </div>

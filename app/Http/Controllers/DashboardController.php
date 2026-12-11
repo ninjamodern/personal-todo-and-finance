@@ -101,8 +101,20 @@ class DashboardController extends Controller
             ->whereBetween('transaction_date', [$monthStart, $monthEnd])
             ->sum('total_amount'), 2);
 
+        $budgetedMonthExpense = round((float) Transaction::query()
+            ->where('user_id', $user->id)
+            ->where('type', 'expense')
+            ->whereBetween('transaction_date', [$monthStart, $monthEnd])
+            ->where(function ($q) {
+                $q->whereNull('category_id')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('exclude_from_budget', false));
+            })
+            ->sum('total_amount'), 2);
+
+        $excludedMonthExpense = max(0.0, round($monthExpense - $budgetedMonthExpense, 2));
+
         $monthlyBudget = (int) AppSetting::getValue('finance_monthly_budget', 0);
-        $budgetPercent = $monthlyBudget > 0 ? min(100, (int) round(($monthExpense / $monthlyBudget) * 100)) : 0;
+        $budgetPercent = $monthlyBudget > 0 ? min(100, (int) round(($budgetedMonthExpense / $monthlyBudget) * 100)) : 0;
 
         $recentTransactions = Transaction::query()
             ->with(['wallet', 'destinationWallet', 'category', 'items'])
@@ -121,6 +133,8 @@ class DashboardController extends Controller
             'total_balance' => $totalBalance,
             'today_expense' => $todayExpense,
             'month_expense' => $monthExpense,
+            'budgeted_month_expense' => $budgetedMonthExpense,
+            'excluded_month_expense' => $excludedMonthExpense,
             'month_income' => $monthIncome,
             'monthly_budget' => $monthlyBudget,
             'budget_percent' => $budgetPercent,

@@ -13,7 +13,15 @@ class Category extends Model
         'name',
         'type',
         'color',
+        'exclude_from_budget',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'exclude_from_budget' => 'boolean',
+        ];
+    }
 
     public function scopeTodo(Builder $query): Builder
     {
